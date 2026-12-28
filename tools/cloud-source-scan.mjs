@@ -1,11 +1,13 @@
-import {readFileSync,writeFileSync,existsSync,mkdirSync,renameSync} from 'node:fs';
+import {readFileSync,writeFileSync,existsSync,mkdirSync,renameSync,appendFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {createHash} from 'node:crypto';
 
 const proxy='https://fencing-proxy.aixindiandian.workers.dev/fencingapi/competition/';
-const scores='https://fencing.yy-sport.com.cn/Resource/score/';
+// Use the application's public feed for discovery only. Local imports still
+// require a separate origin download and identity checks.
+const scores=new URL('/Resource/score/',proxy).href;
 const code=x=>typeof x==='string' && /^[A-Za-z0-9_-]{1,96}$/.test(x);
 const date=x=>typeof x==='string' && /^\d{4}-\d\d-\d\d$/.test(x) &&
   Number.isFinite(Date.parse(x)) && new Date(x).toISOString().startsWith(x);
@@ -58,7 +60,7 @@ export async function scan({previous={},get=request,now=Date.now(),delay=800,pro
   const byKey=new Map((previous.events||[]).map(e=>[e.key,e.id]));
   if(events.length<old.size*0.95) throw Error('Catalogue shrank unexpectedly');
   const report={at:new Date(now).toISOString(),events:events.length,added:[],changed:[],removed:[],
-    lists:0,empty:0,checked:0,missing:0,available:[],review:0,errors:0,projectReview:[]};
+    lists:0,empty:0,checked:0,missing:0,available:[],review:0,errors:0,projectReview:[],issues:{}};
   const today=new Date(now+8*3600000).toISOString().slice(0,10);
   const candidates=[];
   for(const e of events) {
@@ -72,6 +74,10 @@ export async function scan({previous={},get=request,now=Date.now(),delay=800,pro
   report.removed=[...old.keys()].filter(id=>Number.isSafeInteger(id)&&!events.some(e=>e.id===id));
   const failed=err=>{
     if([401,403,429].includes(err.status)) throw Error('Source declined requests');
+    const kind=err.status?'HTTP '+err.status:
+      err.name==='TimeoutError'?'timeout':err.name==='SyntaxError'?'invalid JSON':
+      ['Project mismatch','Project removed','Invalid response'].includes(err.message)?err.message:'transport';
+    report.issues[kind]=(report.issues[kind]||0)+1;
     report.errors++;
   };
   const queue=[];
@@ -131,6 +137,7 @@ export async function scan({previous={},get=request,now=Date.now(),delay=800,pro
       item.digest=digest;
     } catch(err) {failed(err);}
   }
+  report.due=queue.length;
   return {state:{events},report};
 }
 
@@ -146,7 +153,17 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
     renameSync(file+'.tmp',file);
     console.log('Events',report.events,'project lists',report.lists,'result checks',report.checked,
       'new or changed',report.available.length,'errors',report.errors);
-    if(report.errors||report.removed.length||report.changed.length) process.exitCode=2;
+    console.log('Empty lists',report.empty,'needs review',report.review,'issues',JSON.stringify(report.issues));
+    if(process.env.GITHUB_STEP_SUMMARY) {
+      const lines=['## Public source checks',report.events+' events · '+report.lists+' valid project lists · '+report.checked+' score files checked',
+        report.available.length+' new or changed files · '+report.missing+' missing files · '+report.review+' scores awaiting review',
+        report.empty+' empty lists · '+report.errors+' errors',JSON.stringify(report.issues),
+        'Discovery only. No scores published. See the public-source-changes artifact for individual project codes.'];
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY,lines.join('\n\n')+'\n');
+    }
+    if(!report.lists || (report.due && !report.checked) || report.removed.length || report.changed.length)
+      process.exitCode=2;
+    else if(report.errors) console.warn('::warning::Some checks were incomplete. Review the source report.');
   } catch(error) {
     const kind=error.status?'HTTP '+error.status:error.name==='TimeoutError'?'timeout':'validation or transport';
     console.error('Source scan failed ('+kind+'). Previous snapshot retained.');

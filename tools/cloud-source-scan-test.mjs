@@ -40,4 +40,14 @@ const multiple=await run(undefined,{get:async url=>{
 }});
 assert.equal(multiple.report.projectReview.length,4);
 assert.equal(multiple.report.checked,1);
+assert.equal(multiple.report.issues['Project mismatch'],4);
+const outage=await run(undefined,{get:async url=>{
+  if(url.endsWith('frontsporteventlist')) return payload([event]);
+  if(url.includes('projectlist')) return payload([item]);
+  assert.equal(new URL(url).pathname,'/Resource/score/TEST1.js');
+  throw Object.assign(Error(),{status:504});
+}});
+assert.equal(outage.report.issues['HTTP 504'],1);
+assert.equal(outage.report.due,1);
+assert.equal(outage.report.checked,0);
 console.log('Source validation, isolation, refusal handling and incremental checks passed');
