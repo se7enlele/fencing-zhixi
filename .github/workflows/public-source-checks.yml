@@ -2,6 +2,12 @@ name: Public fencing source checks
 
 on:
   workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/public-source-checks.yml'
+      - 'tools/cloud-source-scan.mjs'
+      - 'tools/cloud-source-scan-test.mjs'
   schedule:
     - cron: '13 4,10,16,22 * * *'
 

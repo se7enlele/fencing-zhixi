@@ -58,7 +58,7 @@ export async function scan({previous={},get=request,now=Date.now(),delay=800,pro
   const byKey=new Map((previous.events||[]).map(e=>[e.key,e.id]));
   if(events.length<old.size*0.95) throw Error('Catalogue shrank unexpectedly');
   const report={at:new Date(now).toISOString(),events:events.length,added:[],changed:[],removed:[],
-    lists:0,empty:0,checked:0,missing:0,available:[],review:0,errors:0};
+    lists:0,empty:0,checked:0,missing:0,available:[],review:0,errors:0,projectReview:[]};
   const today=new Date(now+8*3600000).toISOString().slice(0,10);
   const candidates=[];
   for(const e of events) {
@@ -87,7 +87,7 @@ export async function scan({previous={},get=request,now=Date.now(),delay=800,pro
     const known=new Map((prior?.identity===e.identity ? prior.items||[]:[]).filter(x=>code(x.key))
       .map(x=>[x.key,{key:x.key,checked:stamp(x.checked),digest:/^[a-f0-9]{64}$/.test(x.digest)?x.digest:null}]));
     e.items=[...known.values()];
-    if(!selectedIds.has(e.id)||report.errors>=4) continue;
+    if(!selectedIds.has(e.id)) continue;
     await sleep(delay);
     try {
       const list=rows(await get(proxy+'projectlist?sportId='+e.id));
@@ -106,10 +106,15 @@ export async function scan({previous={},get=request,now=Date.now(),delay=800,pro
       const due=e.items.filter(x=>!x.checked||now-x.checked>=(x.digest?30:1)*day)
         .sort((a,b)=>a.checked-b.checked||a.key.localeCompare(b.key));
       due.forEach((item,round)=>queue.push({e,item,round}));
-    } catch(err) {failed(err);}
+    } catch(err) {
+      failed(err);
+      e.checked=now;
+      report.projectReview.push(e.id);
+    }
   }
+  const listErrors=report.errors;
   for(const {e,item} of queue.sort((a,b)=>a.round-b.round).slice(0,scoreLimit)) {
-    if(report.errors>=4) break;
+    if(report.errors-listErrors>=4) break;
     await sleep(delay);
     try {
       const result=await get(scores+item.key+'.js');

@@ -32,4 +32,12 @@ await assert.rejects(run(first.state,{get:async url=>{
 }}));
 result.General[0].OpenDate=null;
 assert.equal((await run()).report.review,1);
+result.General[0].OpenDate='2026.11.03';
+const multiple=await run(undefined,{get:async url=>{
+  if(url.endsWith('frontsporteventlist')) return payload([event,...[1,2,3,4].map(id=>({...event,sportId:id,sportCode:'B'+id}))]);
+  if(url.includes('projectlist')) return payload([item]);
+  return result;
+}});
+assert.equal(multiple.report.projectReview.length,4);
+assert.equal(multiple.report.checked,1);
 console.log('Source validation, isolation, refusal handling and incremental checks passed');
