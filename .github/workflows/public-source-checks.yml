@@ -8,6 +8,8 @@ on:
       - '.github/workflows/public-source-checks.yml'
       - 'tools/cloud-source-scan.mjs'
       - 'tools/cloud-source-scan-test.mjs'
+      - 'tools/source-hints.mjs'
+      - 'tools/source-hints-test.mjs'
   schedule:
     - cron: '13 4,10,16,22 * * *'
 
@@ -64,3 +66,31 @@ jobs:
         run: |
           echo "Source changes or incomplete checks require review. See public-source-changes." >> "$GITHUB_STEP_SUMMARY"
           exit 1
+
+  hints:
+    needs: check
+    if: github.repository == 'se7enlele/fencing-zhixi' && github.ref == 'refs/heads/master'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/source-hints.mjs
+            /tools/source-hints-test.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node tools/source-hints-test.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: public-source-changes
+          path: scan
+      - name: Update only source-hints/hints.json
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/source-hints.mjs
